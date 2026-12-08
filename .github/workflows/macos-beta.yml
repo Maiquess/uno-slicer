@@ -6,6 +6,10 @@ on:
     paths: [.github/workflows/macos-beta.yml]
   workflow_dispatch:
 
+concurrency:
+  group: uno-slicer-beta-macos
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -31,6 +35,9 @@ jobs:
           curl --fail --location --retry 3 --output uno-source.tar.gz https://github.com/Maiquess/uno-slicer/releases/download/v0.1.0-beta.1/UnoSlicer-beta.1-source.tar.gz
           echo 'a85a2cb252a391623b77f2d45fcb632d6ea42a15ec97350824c8a311cfb9b9ec  uno-source.tar.gz' | shasum -a 256 -c -
           tar -xzf uno-source.tar.gz
+          # The Windows source archive preserves the checkout's patch line endings.
+          find UnoSlicer-beta.1/deps -type f \( -name '*.patch' -o -name '*.diff' \) -exec perl -pi -e 's/\r$//' {} +
+          git apply --numstat UnoSlicer-beta.1/deps/GMP/0001-GMP_GCC15.patch
       - name: Install build dependencies
         run: brew install automake texinfo libtool pkgconf yasm nasm ninja gettext
       - name: Build and package Release
