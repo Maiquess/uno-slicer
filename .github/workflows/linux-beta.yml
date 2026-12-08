@@ -1,0 +1,68 @@
+name: Uno Slicer Beta for Linux
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/linux-beta.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uno-slicer-beta-linux
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - name: Prepare verified source and dependencies
+        run: |
+          curl --fail --location --retry 3 --output uno-source.tar.gz https://github.com/Maiquess/uno-slicer/releases/download/v0.1.0-beta.1/UnoSlicer-beta.1-source.tar.gz
+          echo 'a85a2cb252a391623b77f2d45fcb632d6ea42a15ec97350824c8a311cfb9b9ec  uno-source.tar.gz' | sha256sum -c -
+          tar -xzf uno-source.tar.gz
+          cd UnoSlicer-beta.1
+          find deps -type f \( -name '*.patch' -o -name '*.diff' \) -exec perl -pi -e 's/\r$//' {} +
+          sudo bash ./build_linux.sh -ur
+      - name: Build and test the AppImage
+        working-directory: UnoSlicer-beta.1
+        run: |
+          ./build_linux.sh -dsirlL -j 3
+          ./scripts/check_appimage_libs.sh ./build/package ./build/package/bin/uno-slicer
+          shopt -s nullglob
+          images=(build/*.AppImage)
+          test "${#images[@]}" -eq 1
+          image=../UnoSlicer-beta.1-Linux-x86_64.AppImage
+          mv "${images[0]}" "$image"
+          chmod +x "$image"
+          "$image" --appimage-extract-and-run --help --datadir "$RUNNER_TEMP/uno-linux-smoke" > "$RUNNER_TEMP/uno-linux-help.txt" 2>&1 || { cat "$RUNNER_TEMP/uno-linux-help.txt"; exit 1; }
+          test -s "$RUNNER_TEMP/uno-linux-help.txt"
+      - name: Save validated AppImage
+        uses: actions/upload-artifact@v7
+        with:
+          name: uno-linux-x86_64
+          path: UnoSlicer-beta.1-Linux-x86_64.AppImage
+          if-no-files-found: error
+          compression-level: 0
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD_RUN: ${{ github.run_id }}
+    steps:
+      - name: Attach the validated AppImage to Beta 1
+        run: |
+          image=UnoSlicer-beta.1-Linux-x86_64.AppImage
+          gh run download "$BUILD_RUN" --name uno-linux-x86_64
+          test -s "$image"
+          if ! gh release view v0.1.0-beta.1 --json assets --jq '.assets[].name' | grep -Fxq "$image"; then
+            gh release upload v0.1.0-beta.1 "$image"
+          fi
