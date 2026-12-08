@@ -25,6 +25,9 @@ jobs:
           tar -xzf uno-source.tar.gz
           cd UnoSlicer-beta.1
           find deps -type f \( -name '*.patch' -o -name '*.diff' \) -exec perl -pi -e 's/\r$//' {} +
+          # The archive was created from a Windows checkout.
+          find scripts/linux.d src/dev-utils/platform/unix -type f -exec perl -pi -e 's/\r$//' {} +
+          mkdir -p deps/build/destdir
           sudo bash ./build_linux.sh -ur
       - name: Build and test the AppImage
         working-directory: UnoSlicer-beta.1
