@@ -1,0 +1,60 @@
+name: Uno Slicer Beta for macOS
+
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/macos-beta.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: macOS ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-15
+          - arch: x86_64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 350
+    env:
+      ARCH: ${{ matrix.arch }}
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    steps:
+      - name: Download and verify the corresponding source
+        run: |
+          curl --fail --location --retry 3 --output uno-source.tar.gz https://github.com/Maiquess/uno-slicer/releases/download/v0.1.0-beta.1/UnoSlicer-beta.1-source.tar.gz
+          echo 'a85a2cb252a391623b77f2d45fcb632d6ea42a15ec97350824c8a311cfb9b9ec  uno-source.tar.gz' | shasum -a 256 -c -
+          tar -xzf uno-source.tar.gz
+      - name: Install build dependencies
+        run: brew install automake texinfo libtool pkgconf yasm nasm ninja gettext
+      - name: Build and package Release
+        working-directory: UnoSlicer-beta.1
+        run: |
+          export PATH="$(brew --prefix gettext)/bin:$(brew --prefix texinfo)/bin:$PATH"
+          bash build_release_macos.sh -x -j 3 -a "$ARCH" -t 12.0
+          mkdir -p disk
+          app='disk/Uno Slicer.app'
+          ditto "build/$ARCH/OrcaSlicer/OrcaSlicer.app" "$app"
+          ditto LICENSE.txt "$app/Contents/Resources/LICENSE.txt"
+          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          binary="$app/Contents/MacOS/$executable"
+          lipo -verify_arch "$ARCH" "$binary"
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          "$binary" --help --datadir "$RUNNER_TEMP/uno-beta-smoke" > "$RUNNER_TEMP/uno-beta-help.txt" 2>&1 || { cat "$RUNNER_TEMP/uno-beta-help.txt"; exit 1; }
+          test -s "$RUNNER_TEMP/uno-beta-help.txt"
+          hdiutil create -volname 'Uno Slicer Beta' -srcfolder disk -format UDZO "../UnoSlicer-beta.1-macOS-$ARCH.dmg"
+          hdiutil verify "../UnoSlicer-beta.1-macOS-$ARCH.dmg"
+      - name: Save validated disk image
+        uses: actions/upload-artifact@v7
+        with:
+          name: uno-macos-${{ matrix.arch }}
+          path: UnoSlicer-beta.1-macOS-${{ matrix.arch }}.dmg
+          if-no-files-found: error
+          compression-level: 0
