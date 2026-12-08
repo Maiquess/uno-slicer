@@ -1,0 +1,40 @@
+name: Publish validated Uno Slicer macOS images
+
+on:
+  workflow_run:
+    workflows: [Uno Slicer Beta for macOS]
+    branches: [main]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    if: github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BUILD_RUN: ${{ github.event.workflow_run.id }}
+    steps:
+      - name: Attach the validated disk images to Beta 1
+        run: |
+          artifacts=$(gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN/artifacts" --jq '.artifacts[] | select(.expired == false) | .name')
+          uploaded=0
+          for arch in arm64 x86_64; do
+            name="uno-macos-$arch"
+            if ! grep -Fxq "$name" <<< "$artifacts"; then
+              continue
+            fi
+            image="UnoSlicer-beta.1-macOS-$arch.dmg"
+            gh run download "$BUILD_RUN" --name "$name" --dir "$name"
+            test -s "$name/$image"
+            if ! gh release view v0.1.0-beta.1 --json assets --jq '.assets[].name' | grep -Fxq "$image"; then
+              gh release upload v0.1.0-beta.1 "$name/$image"
+            fi
+            uploaded=$((uploaded + 1))
+          done
+          test "$uploaded" -gt 0
